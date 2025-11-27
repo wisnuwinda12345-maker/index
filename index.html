@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deteksi Wajah Real-time</title>
+    <style>
+        /* CSS: Tampilan Website */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1a1a1a;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        h1 {
+            margin-bottom: 10px;
+        }
+
+        #status {
+            color: #00ff88;
+            margin-bottom: 20px;
+            font-weight: bold;
+        }
+
+        .container {
+            position: relative;
+            width: 640px;
+            height: 480px;
+            border: 3px solid #333;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            background: #000;
+        }
+
+        /* Video dan Canvas ditumpuk agar kotak deteksi pas di atas video */
+        video, canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Membalik video agar seperti cermin (mirror effect) */
+        video {
+            transform: scaleX(-1); 
+        }
+
+        /* Membalik canvas juga agar kotak deteksi sinkron dengan video */
+        canvas {
+            transform: scaleX(-1);
+        }
+
+        @media (max-width: 700px) {
+            .container {
+                width: 90%;
+                height: auto;
+                aspect-ratio: 4/3;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Kamera Deteksi Wajah</h1>
+    <p id="status">Memuat Model AI...</p>
+
+    <div class="container">
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="output"></canvas>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface"></script>
+
+    <script>
+        // JAVASCRIPT: Logika Program
+        let video = document.getElementById('webcam');
+        let canvas = document.getElementById('output');
+        let ctx = canvas.getContext('2d');
+        let statusText = document.getElementById('status');
+        let model = null;
+
+        // 1. Fungsi untuk menyalakan kamera
+        async function setupCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: 640, height: 480 },
+                    audio: false
+                });
+                video.srcObject = stream;
+
+                return new Promise((resolve) => {
+                    video.onloadedmetadata = () => {
+                        resolve(video);
+                    };
+                });
+            } catch (error) {
+                statusText.style.color = 'red';
+                statusText.innerText = "Gagal mengakses kamera: " + error.message;
+                alert("Pastikan Anda mengizinkan akses kamera!");
+            }
+        }
+
+        // 2. Fungsi untuk mendeteksi wajah terus menerus
+        async function detectFaces() {
+            if (!model) return;
+
+            // Prediksi wajah dari feed video
+            // returnTensors: false agar kita dapat koordinat angka biasa
+            const returnTensors = false; 
+            const predictions = await model.estimateFaces(video, returnTensors);
+
+            // Bersihkan canvas sebelum menggambar frame baru
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Jika ada wajah terdeteksi
+            if (predictions.length > 0) {
+                statusText.innerText = `Terdeteksi: ${predictions.length} Wajah`;
+                
+                // Loop setiap wajah yang ditemukan
+                predictions.forEach(prediction => {
+                    // Start point (x, y) dan ukuran (width, height)
+                    const start = prediction.topLeft;
+                    const end = prediction.bottomRight;
+                    const size = [end[0] - start[0], end[1] - start[1]];
+
+                    // Gambar kotak
+                    ctx.beginPath();
+                    ctx.lineWidth = "4";
+                    ctx.strokeStyle = "#00ff88"; // Warna kotak hijau neon
+                    ctx.rect(start[0], start[1], size[0], size[1]);
+                    ctx.stroke();
+
+                    // (Opsional) Gambar titik penanda mata/hidung/telinga jika ada
+                    // prediction.landmarks
+                });
+            } else {
+                statusText.innerText = "Mencari wajah...";
+            }
+
+            // Panggil fungsi ini lagi secepat mungkin (looping)
+            requestAnimationFrame(detectFaces);
+        }
+
+        // 3. Fungsi Utama (Main)
+        async function main() {
+            // Atur ukuran canvas sama dengan ukuran video
+            // (Video 640x480 adalah standar, tapi canvas perlu diset eksplisit)
+            canvas.width = 640;
+            canvas.height = 480;
+
+            // Load Model BlazeFace
+            model = await blazeface.load();
+            statusText.innerText = "Model Siap. Menunggu Kamera...";
+
+            // Setup Kamera
+            await setupCamera();
+            
+            // Mulai Deteksi
+            statusText.innerText = "Mendeteksi...";
+            detectFaces();
+        }
+
+        // Jalankan program saat halaman selesai dimuat
+        main();
+
+    </script>
+</body>
+</html>
